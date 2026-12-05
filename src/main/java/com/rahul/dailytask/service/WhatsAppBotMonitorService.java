@@ -1,4 +1,3 @@
-
 package com.rahul.dailytask.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -38,8 +37,7 @@ public class WhatsAppBotMonitorService {
     @Value("${whatsapp.monitor.inactive-minutes:15}")
     private long inactiveMinutesLimit;
 
-    private static final ZoneId INDIA_ZONE =
-            ZoneId.of("Asia/Kolkata");
+    private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
 
     public WhatsAppBotMonitorService(
             WhatsAppBotMonitorRepository repository,
@@ -69,11 +67,9 @@ public class WhatsAppBotMonitorService {
         while (index < 100) {
 
             String prefix = "monitor.clients[" + index + "]";
-
             String name = environment.getProperty(prefix + ".name");
             String apiUrl = environment.getProperty(prefix + ".api-url");
-            String configuredToken =
-                    environment.getProperty(prefix + ".token");
+            String configuredToken = environment.getProperty(prefix + ".token");
 
             index++;
 
@@ -90,12 +86,10 @@ public class WhatsAppBotMonitorService {
                 client.setClientName(name);
                 client.setApiUrl(apiUrl);
 
-                // Use the configured token only when no database token exists.
-                if ((client.getToken() == null
-                        || client.getToken().isBlank())
+                // Use configured token only when no database token exists.
+                if ((client.getToken() == null || client.getToken().isBlank())
                         && configuredToken != null
                         && !configuredToken.isBlank()) {
-
                     client.setToken(configuredToken.trim());
                 }
 
@@ -107,44 +101,33 @@ public class WhatsAppBotMonitorService {
 
                 repository.save(client);
                 loadedCount++;
-
-                System.out.println(
-                        "Monitor client loaded: " + name);
+                System.out.println("Monitor client loaded: " + name);
 
             } catch (Exception e) {
-                System.err.println(
-                        "Could not load client " + name
-                                + ": " + e.getClass().getSimpleName());
+                System.err.println("Could not load client " + name
+                        + ": " + e.getClass().getSimpleName());
             }
         }
 
-        System.out.println(
-                "Configured monitor clients loaded: " + loadedCount);
+        System.out.println("Configured monitor clients loaded: " + loadedCount);
     }
 
     // Check All button: check every active client immediately.
-    // Refresh the token if authentication is expired.
     public List<WhatsAppBotMonitor> checkAllClients() {
 
-        List<WhatsAppBotMonitor> clients =
-                repository.findByActiveTrue();
-
+        List<WhatsAppBotMonitor> clients = repository.findByActiveTrue();
         List<WhatsAppBotMonitor> results = new ArrayList<>();
 
         for (WhatsAppBotMonitor client : clients) {
             try {
                 results.add(checkAndRefreshIfExpired(client));
-
             } catch (Exception e) {
-                System.err.println(
-                        "Check failed for " + client.getClientName()
-                                + ": " + e.getClass().getSimpleName());
+                System.err.println("Check failed for " + client.getClientName()
+                        + ": " + e.getClass().getSimpleName());
 
                 client.setStatus(WhatsAppBotMonitor.API_ERROR);
-                client.setLastChecked(
-                        LocalDateTime.now(INDIA_ZONE));
+                client.setLastChecked(LocalDateTime.now(INDIA_ZONE));
                 client.setMessage("Monitoring check failed");
-
                 results.add(repository.save(client));
             }
         }
@@ -152,28 +135,26 @@ public class WhatsAppBotMonitorService {
         return results;
     }
 
+    // Manual individual Check button: checks only the selected client.
+    // Uses the same token-refresh flow as Check All, but does not check other clients.
+    public WhatsAppBotMonitor checkSingleClient(WhatsAppBotMonitor client) {
+        return checkAndRefreshIfExpired(client);
+    }
+
     // Check one client's All Chat API and update its status.
-    public WhatsAppBotMonitor checkClient(
-            WhatsAppBotMonitor client) {
+    public WhatsAppBotMonitor checkClient(WhatsAppBotMonitor client) {
 
         long startTime = System.currentTimeMillis();
-        LocalDateTime checkTime =
-                LocalDateTime.now(INDIA_ZONE);
+        LocalDateTime checkTime = LocalDateTime.now(INDIA_ZONE);
 
         client.setLastChecked(checkTime);
         client.setStatus(WhatsAppBotMonitor.CHECKING);
         repository.save(client);
 
         try {
-            if (client.getApiUrl() == null
-                    || client.getApiUrl().isBlank()) {
-
-                return updateError(
-                        client,
-                        WhatsAppBotMonitor.API_ERROR,
-                        "API URL is missing",
-                        null,
-                        startTime);
+            if (client.getApiUrl() == null || client.getApiUrl().isBlank()) {
+                return updateError(client, WhatsAppBotMonitor.API_ERROR,
+                        "API URL is missing", null, startTime);
             }
 
             HttpRequest.Builder builder = HttpRequest.newBuilder()
@@ -182,14 +163,11 @@ public class WhatsAppBotMonitorService {
                     .header("Accept", "application/json")
                     .header("User-Agent", "DailyTaskManager");
 
-            if (client.getToken() != null
-                    && !client.getToken().isBlank()) {
-
+            if (client.getToken() != null && !client.getToken().isBlank()) {
                 String token = client.getToken().trim();
 
                 // Avoid adding "Bearer" twice.
-                if (token.regionMatches(
-                        true, 0, "Bearer ", 0, 7)) {
+                if (token.regionMatches(true, 0, "Bearer ", 0, 7)) {
                     token = token.substring(7).trim();
                 }
 
@@ -197,86 +175,58 @@ public class WhatsAppBotMonitorService {
             }
 
             HttpRequest request = builder.GET().build();
-
             HttpResponse<String> response = httpClient.send(
-                    request,
-                    HttpResponse.BodyHandlers.ofString());
+                    request, HttpResponse.BodyHandlers.ofString());
 
-            long responseTime =
-                    System.currentTimeMillis() - startTime;
-
+            long responseTime = System.currentTimeMillis() - startTime;
             int statusCode = response.statusCode();
 
             client.setStatusCode(statusCode);
             client.setResponseTime(responseTime);
 
-            // Only these responses trigger token refresh.
+            // Only 401/403 responses trigger token refresh in the wrapper method.
             if (statusCode == 401 || statusCode == 403) {
-                return updateError(
-                        client,
-                        WhatsAppBotMonitor.AUTH_EXPIRED,
-                        "Authentication expired or unauthorized",
-                        responseTime,
-                        startTime);
+                return updateError(client, WhatsAppBotMonitor.AUTH_EXPIRED,
+                        "Authentication expired or unauthorized", responseTime, startTime);
             }
 
             if (statusCode < 200 || statusCode >= 300) {
-                return updateError(
-                        client,
-                        WhatsAppBotMonitor.API_ERROR,
-                        "API returned HTTP " + statusCode,
-                        responseTime,
-                        startTime);
+                return updateError(client, WhatsAppBotMonitor.API_ERROR,
+                        "API returned HTTP " + statusCode, responseTime, startTime);
             }
 
             String responseBody = response.body();
-
             if (responseBody == null || responseBody.isBlank()) {
-                return updateError(
-                        client,
-                        WhatsAppBotMonitor.API_ERROR,
-                        "API returned empty response",
-                        responseTime,
-                        startTime);
+                return updateError(client, WhatsAppBotMonitor.API_ERROR,
+                        "API returned empty response", responseTime, startTime);
             }
 
             JsonNode root = objectMapper.readTree(responseBody);
             JsonNode resultArray = root.path("data").path("result");
 
             if (!resultArray.isArray() || resultArray.isEmpty()) {
-
                 client.setStatus(WhatsAppBotMonitor.NO_DATA);
                 client.setMessage("No chat activity data available");
                 client.setInactiveMinutes(null);
                 client.setLastChecked(checkTime);
-
                 return repository.save(client);
             }
 
             Instant latestActivity = findLatestUpdatedAt(resultArray);
-
             if (latestActivity == null) {
-
                 client.setStatus(WhatsAppBotMonitor.NO_DATA);
                 client.setMessage("No valid updatedAt found");
                 client.setInactiveMinutes(null);
                 client.setLastChecked(checkTime);
-
                 return repository.save(client);
             }
 
-            long inactiveMinutes = Duration.between(
-                    latestActivity,
-                    Instant.now()).toMinutes();
-
+            long inactiveMinutes = Duration.between(latestActivity, Instant.now()).toMinutes();
             if (inactiveMinutes < 0) {
                 inactiveMinutes = 0;
             }
 
-            client.setLastActivity(
-                    latestActivity.atZone(INDIA_ZONE)
-                            .toLocalDateTime());
-
+            client.setLastActivity(latestActivity.atZone(INDIA_ZONE).toLocalDateTime());
             client.setInactiveMinutes(inactiveMinutes);
 
             if (inactiveMinutes < inactiveMinutesLimit) {
@@ -284,152 +234,96 @@ public class WhatsAppBotMonitorService {
                 client.setMessage("Bot activity detected");
             } else {
                 client.setStatus(WhatsAppBotMonitor.NO_ACTIVITY);
-                client.setMessage(
-                        "No activity for " + inactiveMinutes + " minutes");
+                client.setMessage("No activity for " + inactiveMinutes + " minutes");
             }
 
             client.setLastChecked(checkTime);
-
             return repository.save(client);
 
         } catch (DateTimeParseException e) {
-
-            return updateError(
-                    client,
-                    WhatsAppBotMonitor.API_ERROR,
-                    "Invalid updatedAt format",
-                    null,
-                    startTime);
+            return updateError(client, WhatsAppBotMonitor.API_ERROR,
+                    "Invalid updatedAt format", null, startTime);
 
         } catch (InterruptedException e) {
-
             Thread.currentThread().interrupt();
-
-            return updateError(
-                    client,
-                    WhatsAppBotMonitor.API_ERROR,
-                    "API request interrupted",
-                    null,
-                    startTime);
+            return updateError(client, WhatsAppBotMonitor.API_ERROR,
+                    "API request interrupted", null, startTime);
 
         } catch (Exception e) {
-
-            System.err.println(
-                    "API check failed for " + client.getClientName()
-                            + ": " + e.getClass().getSimpleName());
-
-            return updateError(
-                    client,
-                    WhatsAppBotMonitor.API_ERROR,
-                    "Unable to connect to monitoring API",
-                    null,
-                    startTime);
+            System.err.println("API check failed for " + client.getClientName()
+                    + ": " + e.getClass().getSimpleName());
+            return updateError(client, WhatsAppBotMonitor.API_ERROR,
+                    "Unable to connect to monitoring API", null, startTime);
         }
     }
 
-    // Shared logic for the manual Check All action and scheduled checks.
-    private WhatsAppBotMonitor checkAndRefreshIfExpired(
-            WhatsAppBotMonitor client) {
+    // Shared logic for manual individual checks, Check All and scheduled checks.
+    private WhatsAppBotMonitor checkAndRefreshIfExpired(WhatsAppBotMonitor client) {
 
         // Always test the currently stored token against the live API first.
         WhatsAppBotMonitor checked = checkClient(client);
 
         // Do not refresh for ACTIVE, NO_DATA, NO_ACTIVITY or API_ERROR.
-        if (!WhatsAppBotMonitor.AUTH_EXPIRED.equals(
-                checked.getStatus())) {
+        if (!WhatsAppBotMonitor.AUTH_EXPIRED.equals(checked.getStatus())) {
             return checked;
         }
 
-        System.out.println(
-                "Authentication expired for "
-                        + checked.getClientName()
-                        + ". Attempting token refresh.");
+        System.out.println("Authentication expired for " + checked.getClientName()
+                + ". Attempting token refresh.");
 
         try {
             String newToken = tokenRefreshService.fetchNewToken(checked);
 
             if (newToken == null || newToken.isBlank()) {
-
                 checked.setStatus(WhatsAppBotMonitor.AUTH_EXPIRED);
-                checked.setMessage(
-                        "Token refresh failed; previous token retained");
-
+                checked.setMessage("Token refresh failed; previous token retained");
                 return repository.save(checked);
             }
 
             // Store the refreshed token for this client only.
             checked.setToken(newToken.trim());
-            checked.setMessage(
-                    "Token refreshed; verifying All Chat API");
-
+            checked.setMessage("Token refreshed; verifying All Chat API");
             repository.save(checked);
 
             // Verify the new token against the same client's All Chat API.
             WhatsAppBotMonitor verification = checkClient(checked);
-
-            System.out.println(
-                    "Token verification for "
-                            + checked.getClientName()
-                            + ": " + verification.getStatus());
-
+            System.out.println("Token verification for " + checked.getClientName()
+                    + ": " + verification.getStatus());
             return verification;
 
         } catch (Exception e) {
-
-            System.err.println(
-                    "Token refresh failed for "
-                            + checked.getClientName()
-                            + ": " + e.getClass().getSimpleName());
-
+            System.err.println("Token refresh failed for " + checked.getClientName()
+                    + ": " + e.getClass().getSimpleName());
             checked.setStatus(WhatsAppBotMonitor.AUTH_EXPIRED);
-            checked.setMessage(
-                    "Token refresh or verification failed");
-
+            checked.setMessage("Token refresh or verification failed");
             return repository.save(checked);
         }
     }
 
-    // Run at 12 AM, 6 AM, 9 AM, 10 AM, 7 PM and 10 PM IST.
-    // At each scheduled time, check authentication first and refresh
-    // only when the All Chat API returns HTTP 401 or 403.
-    @Scheduled(
-            cron = "0 0 0,6,9,10,19,22 * * *",
-            zone = "Asia/Kolkata")
+    // Scheduled token checks at 12 AM, 6 AM, 9 AM, 10 AM, 7 PM and 10 PM IST.
+    @Scheduled(cron = "0 0 0,6,9,10,19,22 * * *", zone = "Asia/Kolkata")
     public void refreshExpiredTokens() {
 
         boolean enabled = environment.getProperty(
-                "whatsapp.monitor.token-refresh-enabled",
-                Boolean.class,
-                true);
+                "whatsapp.monitor.token-refresh-enabled", Boolean.class, true);
 
         if (!enabled) {
             System.out.println("Scheduled token checks are disabled.");
             return;
         }
 
-        System.out.println(
-                "Scheduled monitoring job started: "
-                        + LocalDateTime.now(INDIA_ZONE));
+        System.out.println("Scheduled monitoring job started: "
+                + LocalDateTime.now(INDIA_ZONE));
 
-        List<WhatsAppBotMonitor> clients =
-                repository.findByActiveTrue();
-
+        List<WhatsAppBotMonitor> clients = repository.findByActiveTrue();
         for (WhatsAppBotMonitor client : clients) {
             try {
-                WhatsAppBotMonitor result =
-                        checkAndRefreshIfExpired(client);
-
-                System.out.println(
-                        "Scheduled check completed for "
-                                + client.getClientName()
-                                + ": " + result.getStatus());
-
+                WhatsAppBotMonitor result = checkAndRefreshIfExpired(client);
+                System.out.println("Scheduled check completed for "
+                        + client.getClientName() + ": " + result.getStatus());
             } catch (Exception e) {
-
-                System.err.println(
-                        "Scheduled check failed for "
-                                + client.getClientName()
-                                + ": " + e.getClass().getSimpleName());
+                System.err.println("Scheduled check failed for "
+                        + client.getClientName() + ": " + e.getClass().getSimpleName());
             }
         }
 
@@ -439,25 +333,19 @@ public class WhatsAppBotMonitorService {
     private Instant findLatestUpdatedAt(JsonNode resultArray) {
 
         Instant latest = null;
-
         for (JsonNode item : resultArray) {
-
             String updatedAt = item.path("updatedAt").asText(null);
-
             if (updatedAt == null || updatedAt.isBlank()) {
                 continue;
             }
 
             try {
                 Instant current = Instant.parse(updatedAt);
-
                 if (latest == null || current.isAfter(latest)) {
                     latest = current;
                 }
-
             } catch (DateTimeParseException e) {
-                System.err.println(
-                        "Invalid updatedAt value skipped.");
+                System.err.println("Invalid updatedAt value skipped.");
             }
         }
 
@@ -478,16 +366,14 @@ public class WhatsAppBotMonitorService {
         if (responseTime != null) {
             client.setResponseTime(responseTime);
         } else {
-            client.setResponseTime(
-                    System.currentTimeMillis() - startTime);
+            client.setResponseTime(System.currentTimeMillis() - startTime);
         }
 
         return repository.save(client);
     }
 
     public List<WhatsAppBotMonitor> getAllClients() {
-        return repository.findAll(
-                Sort.by(Sort.Direction.ASC, "clientName"));
+        return repository.findAll(Sort.by(Sort.Direction.ASC, "clientName"));
     }
 
     public List<WhatsAppBotMonitor> getActiveClients() {
@@ -496,17 +382,12 @@ public class WhatsAppBotMonitorService {
 
     public WhatsAppBotMonitor getClient(Long id) {
         return repository.findById(id)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "WhatsApp client not found: " + id));
+                .orElseThrow(() -> new RuntimeException("WhatsApp client not found: " + id));
     }
 
     public void deleteClient(Long id) {
         WhatsAppBotMonitor client = repository.findById(id)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "WhatsApp client not found: " + id));
-
+                .orElseThrow(() -> new RuntimeException("WhatsApp client not found: " + id));
         repository.delete(client);
     }
 }

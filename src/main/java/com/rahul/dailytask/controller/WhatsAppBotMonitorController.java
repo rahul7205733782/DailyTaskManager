@@ -1,3 +1,4 @@
+
 package com.rahul.dailytask.controller;
 
 import com.rahul.dailytask.entity.WhatsAppBotMonitor;
@@ -11,15 +12,11 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/whatsapp-monitor")
-@CrossOrigin
+@CrossOrigin(origins = "*")
 public class WhatsAppBotMonitorController {
 
     private final WhatsAppBotMonitorService service;
     private final WhatsAppBotMonitorRepository repository;
-
-    // =========================================================
-    // CONSTRUCTOR
-    // =========================================================
 
     public WhatsAppBotMonitorController(
             WhatsAppBotMonitorService service,
@@ -29,39 +26,25 @@ public class WhatsAppBotMonitorController {
         this.repository = repository;
     }
 
-
-    // =========================================================
+    // =====================================
     // GET ALL CLIENTS
-    // =========================================================
-
+    // =====================================
     @GetMapping("/clients")
     public ResponseEntity<List<WhatsAppBotMonitor>> getAllClients() {
 
-        return ResponseEntity.ok(
-                repository.findAll()
-        );
+        return ResponseEntity.ok(repository.findAll());
     }
 
-
-    // =========================================================
+    // =====================================
     // ADD NEW CLIENT
-    // =========================================================
-
+    // =====================================
     @PostMapping("/clients")
     public ResponseEntity<WhatsAppBotMonitor> addClient(
             @RequestBody WhatsAppBotMonitor client) {
 
-        // Make sure this is treated as a new client
         client.setId(null);
-
-        // Initial status
-        client.setStatus(
-                WhatsAppBotMonitor.CHECKING
-        );
-
+        client.setStatus(WhatsAppBotMonitor.CHECKING);
         client.setActive(true);
-
-        // Clear monitoring result fields
         client.setLastActivity(null);
         client.setLastChecked(null);
         client.setInactiveMinutes(null);
@@ -69,54 +52,34 @@ public class WhatsAppBotMonitorController {
         client.setResponseTime(null);
         client.setMessage(null);
 
-        // Save client
-        WhatsAppBotMonitor savedClient =
-                repository.save(client);
+        WhatsAppBotMonitor savedClient = repository.save(client);
 
         return ResponseEntity.ok(savedClient);
     }
 
-
-    // =========================================================
-    // CHECK ONE CLIENT
-    // =========================================================
-
+    // =====================================
+    // CHECK SINGLE CLIENT + TOKEN REFRESH
+    // =====================================
     @PostMapping("/check/{id}")
     public ResponseEntity<WhatsAppBotMonitor> checkClient(
             @PathVariable Long id) {
 
-        /*
-         * The service currently expects:
-         *
-         * checkClient(WhatsAppBotMonitor client)
-         *
-         * but the URL gives us:
-         *
-         * Long id
-         *
-         * So first find the client from DB.
-         */
+        WhatsAppBotMonitor client = repository.findById(id)
+                .orElseThrow(() -> new RuntimeException(
+                        "WhatsApp client not found with id: " + id));
 
-        WhatsAppBotMonitor client =
-                repository.findById(id)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "WhatsApp client not found with id: " + id
-                                )
-                        );
-
-        // Send the actual entity to the service
+        // IMPORTANT:
+        // This method checks authentication and refreshes
+        // the token automatically if HTTP 401 or 403 occurs.
         WhatsAppBotMonitor result =
-                service.checkClient(client);
+                service.checkSingleClient(client);
 
         return ResponseEntity.ok(result);
     }
 
-
-    // =========================================================
-    // CHECK ALL CLIENTS
-    // =========================================================
-
+    // =====================================
+    // CHECK ALL CLIENTS + TOKEN REFRESH
+    // =====================================
     @PostMapping("/check-all")
     public ResponseEntity<List<WhatsAppBotMonitor>> checkAllClients() {
 
@@ -126,11 +89,18 @@ public class WhatsAppBotMonitorController {
         return ResponseEntity.ok(results);
     }
 
+    // =====================================
+    // GET ACTIVE CLIENTS
+    // =====================================
+    @GetMapping("/clients/active")
+    public ResponseEntity<List<WhatsAppBotMonitor>> getActiveClients() {
 
-    // =========================================================
+        return ResponseEntity.ok(repository.findByActiveTrue());
+    }
+
+    // =====================================
     // DELETE CLIENT
-    // =========================================================
-
+    // =====================================
     @DeleteMapping("/clients/{id}")
     public ResponseEntity<Void> deleteClient(
             @PathVariable Long id) {

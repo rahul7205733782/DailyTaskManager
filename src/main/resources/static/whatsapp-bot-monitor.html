@@ -66,6 +66,8 @@
         .dark-mode .status-badge.checking { background: #78350F !important; color: #FBBF24 !important; }
         .dark-mode .btn-outline-danger { color: #F87171 !important; border-color: #7F1D1D !important; }
         .dark-mode .btn-outline-danger:hover { background: #7F1D1D !important; color: #FCA5A5 !important; }
+        .dark-mode .btn-outline-primary { color: #60A5FA !important; border-color: #1E3A5F !important; }
+        .dark-mode .btn-outline-primary:hover { background: #1E3A5F !important; color: #93C5FD !important; }
         .dark-mode .modal-content { background: #111827 !important; border-color: #1E293B !important; }
         .dark-mode .modal-header-primary { background: linear-gradient(95deg, #0F172A 0%, #020617 100%) !important; }
         .dark-mode .modal-header-primary .modal-title { color: #F8FAFC !important; }
@@ -1042,10 +1044,34 @@
                         <td>${isChecking ? '-' : inactiveMin}</td>
                         <td>${isChecking ? 'Checking...' : lastChecked}</td>
                         <td>${isChecking ? 'Checking...' : responseTime}</td>
-                        <td>
-                            <button class="btn btn-sm btn-outline-danger" onclick="deleteClient(${d.id})">
-                                <i class="fas fa-trash"></i>
+                        <td class="text-nowrap">
+
+                            <!-- Check Button -->
+                            <button
+                                type="button"
+                                class="btn btn-sm btn-primary me-1"
+                                onclick="checkClient(${d.id})"
+                                ${isChecking ? 'disabled' : ''}
+                                title="Check Client"
+                                style="min-width:85px; display:inline-block;">
+
+                                ${isChecking
+                                    ? '<i class="fas fa-spinner fa-spin"></i> Checking'
+                                    : '<i class="fas fa-sync-alt me-1"></i> Check'}
+
                             </button>
+
+                            <!-- Delete Button -->
+                            <button
+                                type="button"
+                                class="btn btn-sm btn-outline-danger"
+                                onclick="deleteClient(${d.id})"
+                                title="Delete Client">
+
+                                <i class="fas fa-trash"></i>
+
+                            </button>
+
                         </td>
                     </tr>`;
             }
@@ -1065,7 +1091,8 @@
                         infoFiltered: "(filtered from _MAX_ total entries)"
                     },
                     columnDefs: [
-                        { orderable: false, targets: [1, 2, 3, 4, 5, 6, 7] }
+                        { orderable: false, targets: [1, 2, 3, 4, 5, 6, 7] },
+                        { width: '160px', targets: 7 }
                     ]
                 });
             }

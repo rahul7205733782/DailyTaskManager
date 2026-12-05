@@ -37,68 +37,87 @@ public class TokenRefreshService {
                 .build();
     }
 
-    /**
-     * Logs in for the specified client and extracts a new token.
-     * Returns null if login fails or no supported token field is found.
-     */
+    // =========================================
+    // FETCH NEW TOKEN
+    // =========================================
     public String fetchNewToken(WhatsAppBotMonitor client) {
 
-        if (client == null
-                || client.getClientName() == null
-                || client.getClientName().isBlank()) {
-
-            System.err.println(
-                    "Token refresh skipped: client name is missing.");
+        if (client == null || isBlank(client.getClientName())) {
+            System.err.println("Token refresh skipped: client name missing");
             return null;
         }
 
-        String prefix = findClientPrefix(client.getClientName());
+        String clientName = client.getClientName().trim();
+
+        System.out.println("======================================");
+        System.out.println("TOKEN REFRESH STARTED: " + clientName);
+        System.out.println("======================================");
+
+        // Find matching client configuration
+        String prefix = findClientPrefix(clientName);
 
         if (prefix == null) {
             System.err.println(
-                    "No configuration found for "
-                            + client.getClientName());
+                    "No application.properties configuration found for: "
+                            + clientName);
             return null;
         }
 
+        // Read login configuration
         String authUrl = getProperty(prefix + ".auth-url");
         String email = getProperty(prefix + ".auth-email");
         String password = getProperty(prefix + ".auth-password");
         String basicAuth = getProperty(prefix + ".auth-basic");
 
+        // Validate configuration
         if (isBlank(authUrl)
                 || isBlank(email)
                 || isBlank(password)
                 || "CHANGE_ME".equalsIgnoreCase(password)) {
 
             System.err.println(
-                    "Login configuration missing or using a placeholder for "
-                            + client.getClientName());
+                    "Login configuration missing or invalid for: "
+                            + clientName);
             return null;
         }
 
         try {
-            // Build login request JSON.
+
+            // Validate URL
+            URI loginUri = URI.create(authUrl);
+
+            if (!"https".equalsIgnoreCase(loginUri.getScheme())
+                    && !"http".equalsIgnoreCase(loginUri.getScheme())) {
+
+                System.err.println("Invalid login URL scheme for " + clientName);
+                return null;
+            }
+
+            System.out.println("Login endpoint host: " + loginUri.getHost());
+            System.out.println("Login endpoint path: " + loginUri.getPath());
+            System.out.println("Login HTTP method: POST");
+
+            // Build JSON request body
             String requestBody = objectMapper.createObjectNode()
                     .put("email", email)
                     .put("password", password)
                     .toString();
 
+            // Build HTTP request
             HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(authUrl))
+                    .uri(loginUri)
                     .timeout(Duration.ofSeconds(30))
                     .header("Accept", "application/json")
                     .header("Content-Type", "application/json")
                     .header("User-Agent", "DailyTaskManager");
 
-            // Add Basic Auth only when configured.
+            // Optional Basic Authentication
             if (!isBlank(basicAuth)
                     && !"CHANGE_ME".equalsIgnoreCase(basicAuth)) {
 
                 String value = basicAuth.trim();
 
-                if (value.regionMatches(
-                        true, 0, "Basic ", 0, 6)) {
+                if (value.regionMatches(true, 0, "Basic ", 0, 6)) {
                     value = value.substring(6).trim();
                 }
 
@@ -111,6 +130,8 @@ public class TokenRefreshService {
                             StandardCharsets.UTF_8))
                     .build();
 
+            System.out.println("Sending login request for: " + clientName);
+
             HttpResponse<String> response = httpClient.send(
                     request,
                     HttpResponse.BodyHandlers.ofString(
@@ -120,84 +141,87 @@ public class TokenRefreshService {
 
             System.out.println(
                     "Login API HTTP status for "
-                            + client.getClientName()
-                            + ": " + statusCode);
+                            + clientName + ": " + statusCode);
 
+            // Handle unsuccessful login
             if (statusCode < 200 || statusCode >= 300) {
+
+                String errorBody = response.body();
+
                 System.err.println(
-                        "Login API failed for "
-                                + client.getClientName()
+                        "Login API failed for " + clientName
                                 + ". HTTP " + statusCode);
+
+                if (statusCode == 404) {
+                    System.err.println(
+                            "HTTP 404: Verify auth-url, endpoint path, "
+                                    + "and HTTP method against Postman.");
+                }
+
+                if (statusCode == 401 || statusCode == 403) {
+                    System.err.println(
+                            "Authentication rejected. Verify login credentials "
+                                    + "and Basic Auth configuration.");
+                }
+
+                // Do not log response headers or credentials.
+                if (!isBlank(errorBody)) {
+                    System.err.println(
+                            "Login error response: "
+                                    + safeErrorMessage(errorBody));
+                }
+
                 return null;
             }
 
-            String body = response.body();
+            String responseBody = response.body();
 
-            if (isBlank(body)) {
+            if (isBlank(responseBody)) {
                 System.err.println(
                         "Login API returned an empty response for "
-                                + client.getClientName());
+                                + clientName);
                 return null;
             }
 
-            JsonNode root = objectMapper.readTree(body);
+            // Parse JSON response
+            JsonNode root = objectMapper.readTree(responseBody);
+
+            System.out.println(
+                    "Login response root fields: " + fieldNames(root));
+
             JsonNode data = root.path("data");
 
-            // Log response field names only, never token values.
             System.out.println(
-                    "Login response root fields for "
-                            + client.getClientName()
-                            + ": " + fieldNames(root));
+                    "Login response data fields: " + fieldNames(data));
 
-            System.out.println(
-                    "Login response data fields for "
-                            + client.getClientName()
-                            + ": " + fieldNames(data));
+            // Your provided API response contains data.authToken
+            String token = extractToken(data);
 
-            System.out.println(
-                    "Token field checks for "
-                            + client.getClientName()
-                            + ": data.authToken=" + hasText(data, "authToken")
-                            + ", data.token=" + hasText(data, "token")
-                            + ", data.accessToken=" + hasText(data, "accessToken")
-                            + ", root.authToken=" + hasText(root, "authToken")
-                            + ", root.token=" + hasText(root, "token")
-                            + ", root.accessToken=" + hasText(root, "accessToken"));
-
-            // Try common token field names.
-            String[] tokenFields = {
-                    "authToken",
-                    "token",
-                    "accessToken"
-            };
-
-            JsonNode tokenNode = findTokenNode(data, tokenFields);
-
-            if (tokenNode == null) {
-                tokenNode = findTokenNode(root, tokenFields);
+            // Fallback for other supported response formats
+            if (isBlank(token)) {
+                token = extractToken(root);
             }
-
-            if (tokenNode == null) {
-                System.err.println(
-                        "Login succeeded, but no supported token field "
-                                + "was found for "
-                                + client.getClientName());
-                return null;
-            }
-
-            String token = normalizeToken(tokenNode.asText());
 
             if (isBlank(token)) {
                 System.err.println(
-                        "Extracted token is empty for "
-                                + client.getClientName());
+                        "Login succeeded but auth token was not found for "
+                                + clientName);
+                return null;
+            }
+
+            token = normalizeToken(token);
+
+            if (isBlank(token)) {
+                System.err.println("Extracted token is empty");
                 return null;
             }
 
             System.out.println(
-                    "Token received for "
-                            + client.getClientName()
-                            + ". Value not logged.");
+                    "New authentication token received for "
+                            + clientName + ". Token value hidden.");
+
+            System.out.println("TOKEN REFRESH SUCCESSFUL");
+            System.out.println("======================================");
 
             return token;
 
@@ -206,86 +230,64 @@ public class TokenRefreshService {
             Thread.currentThread().interrupt();
 
             System.err.println(
-                    "Login request interrupted for "
-                            + client.getClientName());
+                    "Login request interrupted for " + clientName);
+
+            return null;
+
+        } catch (IllegalArgumentException e) {
+
+            System.err.println(
+                    "Invalid login URL or request configuration for "
+                            + clientName);
 
             return null;
 
         } catch (Exception e) {
 
             System.err.println(
-                    "Token refresh failed for "
-                            + client.getClientName()
+                    "Token refresh failed for " + clientName
                             + ": " + e.getClass().getSimpleName());
 
             return null;
         }
     }
 
-    /**
-     * Finds a non-empty textual token field in the supplied JSON object.
-     */
-    private JsonNode findTokenNode(
-            JsonNode parent,
-            String[] fields) {
+    // =========================================
+    // EXTRACT TOKEN
+    // =========================================
+    private String extractToken(JsonNode parent) {
 
         if (parent == null || !parent.isObject()) {
             return null;
         }
 
+        String[] fields = {
+                "authToken",
+                "token",
+                "accessToken"
+        };
+
         for (String field : fields) {
+
             JsonNode node = parent.path(field);
 
             if (node.isTextual() && !isBlank(node.asText())) {
-                return node;
+                return node.asText();
             }
         }
 
         return null;
     }
 
-    /**
-     * Returns JSON object field names without exposing field values.
-     */
-    private String fieldNames(JsonNode node) {
-
-        if (node == null || !node.isObject()) {
-            return "not-an-object";
-        }
-
-        List<String> names = new ArrayList<>();
-        node.fieldNames().forEachRemaining(names::add);
-
-        return names.toString();
-    }
-
-    /**
-     * Checks whether a JSON field contains non-empty text.
-     */
-    private boolean hasText(
-            JsonNode node,
-            String field) {
-
-        if (node == null || !node.isObject()) {
-            return false;
-        }
-
-        JsonNode value = node.path(field);
-
-        return value.isTextual() && !isBlank(value.asText());
-    }
-
-    /**
-     * Finds the configuration prefix matching the client name.
-     *
-     * Example:
-     * monitor.clients[0].name=KIMS KSA
-     */
+    // =========================================
+    // FIND CLIENT CONFIGURATION
+    // =========================================
     private String findClientPrefix(String clientName) {
 
         for (int index = 0; index < 100; index++) {
 
             String prefix = "monitor.clients[" + index + "]";
+
             String configuredName =
                     getProperty(prefix + ".name");
 
@@ -301,9 +303,9 @@ public class TokenRefreshService {
         return null;
     }
 
-    /**
-     * Reads a Spring configuration property and trims whitespace.
-     */
+    // =========================================
+    // READ PROPERTY
+    // =========================================
     private String getProperty(String key) {
 
         String value = environment.getProperty(key);
@@ -311,9 +313,9 @@ public class TokenRefreshService {
         return value == null ? null : value.trim();
     }
 
-    /**
-     * Removes a leading Bearer prefix if the login response includes one.
-     */
+    // =========================================
+    // NORMALIZE TOKEN
+    // =========================================
     private String normalizeToken(String token) {
 
         if (token == null) {
@@ -324,13 +326,61 @@ public class TokenRefreshService {
 
         if (normalized.regionMatches(
                 true, 0, "Bearer ", 0, 7)) {
+
             normalized = normalized.substring(7).trim();
         }
 
         return normalized;
     }
 
+    // =========================================
+    // RESPONSE FIELD NAMES ONLY
+    // =========================================
+    private String fieldNames(JsonNode node) {
+
+        if (node == null || !node.isObject()) {
+            return "not-an-object";
+        }
+
+        List<String> names = new ArrayList<>();
+
+        node.fieldNames().forEachRemaining(names::add);
+
+        return names.toString();
+    }
+
+    // =========================================
+    // SAFE ERROR RESPONSE
+    // =========================================
+    private String safeErrorMessage(String body) {
+
+        try {
+            JsonNode error = objectMapper.readTree(body);
+
+            String message = error.path("message").asText("");
+
+            if (isBlank(message)) {
+                message = error.path("error").asText("");
+            }
+
+            if (isBlank(message)) {
+                return "Response received; details not logged.";
+            }
+
+            return message.length() > 300
+                    ? message.substring(0, 300)
+                    : message;
+
+        } catch (Exception e) {
+            return "Non-JSON error response received.";
+        }
+    }
+
+    // =========================================
+    // NULL / EMPTY VALIDATION
+    // =========================================
     private boolean isBlank(String value) {
+
         return value == null || value.isBlank();
     }
 }
