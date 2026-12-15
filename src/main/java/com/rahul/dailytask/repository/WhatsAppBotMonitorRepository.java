@@ -1,6 +1,8 @@
+
 package com.rahul.dailytask.repository;
 
 import com.rahul.dailytask.entity.WhatsAppBotMonitor;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -15,13 +17,16 @@ public interface WhatsAppBotMonitorRepository
     List<WhatsAppBotMonitor> findByActiveTrue();
 
     // Find client by name
-    Optional<WhatsAppBotMonitor> findByClientNameIgnoreCase(String clientName);
+    Optional<WhatsAppBotMonitor> findByClientNameIgnoreCase(
+            String clientName);
 
     // Search clients by name
-    List<WhatsAppBotMonitor> findByClientNameContainingIgnoreCase(String clientName);
+    List<WhatsAppBotMonitor> findByClientNameContainingIgnoreCase(
+            String clientName);
 
     // Get clients by monitoring status
-    List<WhatsAppBotMonitor> findByStatusIgnoreCase(String status);
+    List<WhatsAppBotMonitor> findByStatusIgnoreCase(
+            String status);
 
     // Count clients by status
     long countByStatusIgnoreCase(String status);
